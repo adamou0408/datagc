@@ -10,7 +10,8 @@
 
 ## 踩過的坑
 
-- 
+- 環境裝的 `mcp` 是 2.x：`from mcp.server.fastmcp import FastMCP` 會失敗，改用 `from mcp.server.mcpserver import MCPServer`；測試可用 `mcp.Client(server_instance)` 在同一行程連線，`StdioServerParameters` 起子行程。→ T-001
+- 這個環境以 root 執行，chmod 擋不住讀寫；權限情境用 `tests/fakes.py` 的 `FakeSource` 模擬，不要用真檔案。讀取時間可用 `os.utime(ns=(atime, mtime))` 設定。→ T-001
 
 ## 這個專案的慣例（人教的優先）
 

@@ -1,0 +1,20 @@
+[project]
+name = "datagc"
+version = "0.1.0"
+description = "MCP server：找出並回收儲存空間（H-001 第一版：單機資料夾）"
+requires-python = ">=3.11"
+dependencies = ["mcp>=2.3"]
+
+[project.scripts]
+datagc = "datagc.server:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]
+testpaths = ["tests"]

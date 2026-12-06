@@ -48,3 +48,10 @@
 - 刪前檢查：不在範圍（含捷徑解開後）→ `skipped_outside_scope`；變捷徑／消失／指紋不同 → `skipped_changed`；作業系統錯誤 → `failed`。
 - 允許範圍照字面路徑比對；要掃的資料夾不存在或不是資料夾 → `rejected`。
 - 可逆：是。關聯：T-001。
+
+## D-008（B，2026-12-06）T-001 退回修正的決定（implementer 自行決定，lead 補記）
+
+- 儲存來源的刪除改為 `delete(path, root, expected)`：從允許範圍根逐段 O_NOFOLLOW 開資料夾，在同一 dir_fd 上比對指紋後刪除。
+- 上層資料夾被換成捷徑 → `skipped_outside_scope`；允許範圍根的上層有捷徑時，掃描與刪除都拒絕。
+- scan 從 `/` 逐段檢查目標路徑，遇第一個捷徑即回報 `symlink_not_followed` 並不進入。
+- 可逆：是。關聯：T-001 退回第 1 次。
