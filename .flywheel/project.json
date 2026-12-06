@@ -4,13 +4,16 @@
   "stage": "unknown",
   "mode": "full",
   "commands": {
-    "check_fast": "",
-    "check": "",
-    "test": "",
+    "check_fast": "python3 -m pytest -q -x",
+    "check": "python3 -m pytest -q",
+    "test": "python3 -m pytest -q",
     "gen": ""
   },
   "paths": {
-    "source": [],
+    "source": [
+      "src/**/*.py",
+      "tests/**/*.py"
+    ],
     "protected": [],
     "generated": [],
     "specs": "specs",
