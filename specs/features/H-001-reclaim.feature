@@ -86,3 +86,19 @@ Feature: 透過 AI 對話找出並回收儲存空間
     Given /var/log/app.log 每天被寫入，一年沒人讀
     When 使用者要求掃描 /var/log
     Then /var/log/app.log 不在清單上
+
+  Scenario: R4-例3 Windows 的 D 槽
+    Given 一台 Windows 電腦，管理者把 D:\ 設為允許範圍
+    And 這台電腦記錄上次存取時間
+    And D:\old\a.iso 400 天沒被讀取也沒被寫入
+    When 使用者要求掃描 D:\
+    Then D:\old\a.iso 列在清單上
+    When 使用者確認刪除這一項
+    Then D:\old\a.iso 被刪除，回報釋放的容量
+
+  Scenario: R4-例4 Windows 的目錄連接指向範圍外
+    Given D:\link 是指向 C:\Windows 的目錄連接
+    When 使用者要求掃描 D:\
+    Then 不進入 D:\link
+    And C:\Windows 的檔案不出現在清單
+

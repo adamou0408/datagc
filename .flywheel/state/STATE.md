@@ -12,11 +12,11 @@
 
 | 任務 | 擁有者 | 分支 | 狀態 | 下一步 |
 | --- | --- | --- | --- | --- |
-| — | — | — | — | — |
+| T-002 Windows 支援 | implementer | claude/beautiful-fermat-yo8hy4 | 進行中 | 完成後派 verifier，再到使用者 Windows 實機試掃 |
 
 ## 下一步（依序）
 
-1. 在一台真實機器接上 MCP 客戶端掃一次，補 OQ-004 基準值（H-001 → L4／L5）
+1. T-002 Windows 支援 → 驗收 → 使用者 Windows D 槽試掃，補 OQ-004 基準值（H-001 → L4／L5）
 2. 小修（T-001 驗收觀察）：掃描改 fd 逐層走訪；補本機 no_permission 測試
 3. H-002 資料庫：example-mapping
 
