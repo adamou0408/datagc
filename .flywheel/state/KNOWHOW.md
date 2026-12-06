@@ -22,3 +22,5 @@
 | --- | --- | --- |
 
 - 2026-12-06 在 Claude Code 中安裝要加 `--target claude`（預設 auto 在空 repo 會判成 generic，不會裝 skill 與 hook）。
+
+- 2026-12-06 雲端 session 同時掛 flywheel 與 datagc 兩個 repo 時，resume 會先讀到 flywheel 的 STATE 而接錯專案。開場先確認使用者要的是哪個 repo（標題 datagc main → datagc）。
