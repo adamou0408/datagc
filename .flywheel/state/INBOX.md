@@ -5,6 +5,8 @@
 
 ## 未分類
 
+- 2026-12-06 「我要在我的電腦上試掃 D槽」（Windows；T-001 只支援 Linux：刪除用 dir_fd／O_NOFOLLOW、讀取時間看 /proc/mounts，需變更分流）
+
 
 
 - 
