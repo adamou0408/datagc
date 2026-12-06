@@ -100,7 +100,7 @@ flowchart LR
 
 ## 驗收情境
 
-`specs/features/H-001-reclaim.feature`（14 個情境；一個例子一個情境）
+`specs/features/H-001-reclaim.feature`（16 個情境；一個例子一個情境）
 
 ## 非功能需求
 

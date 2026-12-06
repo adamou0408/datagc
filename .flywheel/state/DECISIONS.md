@@ -62,3 +62,12 @@
 - 依據：使用者要在 Windows D 槽試掃，實機 DisableLastAccess=2。
 - 可逆：是。
 
+
+## D-010（B，2026-12-06）T-002 Windows 實作細節（implementer 自行決定，lead 補記）
+
+- DisableLastAccess 只讀登錄值低位元組；讀不到或不在 0～3 視為不可信。
+- 路徑規則（POSIX／WINDOWS）跟著儲存來源走，工具層不判斷平台。
+- Windows 刪除：上層是重新導向點 → `skipped_outside_scope`；最終路徑須在範圍內且與清單路徑相同（不分大小寫）；被鎖住（32／33）→ `failed`／`in_use`；拒絕存取 → `failed`／`no_permission`。
+- 檔案識別碼＝磁碟區序號低 32 位:檔案索引低 64 位；掃描每項都 lstat（Windows DirEntry 識別碼為 0）。
+- 所有重新導向點（含 OneDrive 預留位置）一律當捷徑跳過。8.3 短檔名／subst／掛載資料夾路徑會刪不掉（安全側），README 註明寫完整長檔名。
+- 可逆：是。關聯：T-002。
