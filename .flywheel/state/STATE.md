@@ -16,9 +16,8 @@
 
 ## 下一步（依序）
 
-1. 上手練習 6：使用者說「給我看全貌」→ fly board
-2. H-001 L1→L2：每條規則再各補 1～2 個邊界例子（如符號連結、正在被寫入的檔案）
-3. 寫 H-001 規格：MCP 工具介面（scan／reclaim）與儲存來源介面；選語言後設定 project.json 的 check／check_fast
+1. H-001 L1→L2：每條規則再各補 1～2 個邊界例子（如符號連結、正在被寫入的檔案）
+2. 寫 H-001 規格：MCP 工具介面（scan／reclaim）與儲存來源介面；選語言後設定 project.json 的 check／check_fast
 
 ## 換線待接
 
