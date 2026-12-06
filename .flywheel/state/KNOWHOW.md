@@ -20,3 +20,5 @@
 
 | 事情 | 次數 | 下一步 |
 | --- | --- | --- |
+
+- 2026-12-06 在 Claude Code 中安裝要加 `--target claude`（預設 auto 在空 repo 會判成 generic，不會裝 skill 與 hook）。
