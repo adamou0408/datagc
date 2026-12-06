@@ -39,3 +39,12 @@
 - 決定：Python 3（官方 `mcp` SDK），測試用 pytest；`check`／`check_fast` 設為 pytest。
 - 理由：官方 MCP SDK 支援完整、各 MCP 客戶端都能用 stdio 連；本環境已驗證可安裝。
 - 可逆：是（規格與語言無關）。
+
+## D-007（B，2026-12-06）T-001 實作細節（implementer 自行決定，lead 補記）
+
+- `mcp` 2.3.0 用 `MCPServer`（FastMCP 已改名）；設定檔 TOML，`--config` 或 `DATAGC_CONFIG`，`state_dir` 預設 `~/.local/state/datagc`，設定錯誤啟動即失敗。
+- 清單編號 `YYYYMMDD-<8 hex>`，格式不符回 `unknown_list`；剛好 30 天仍有效。剛好 365 天不算舊檔（嚴格早於）。
+- `unknown_item` 放 `errors[]`；重複項目只處理一次；沒有候選時也建立清單。
+- 刪前檢查：不在範圍（含捷徑解開後）→ `skipped_outside_scope`；變捷徑／消失／指紋不同 → `skipped_changed`；作業系統錯誤 → `failed`。
+- 允許範圍照字面路徑比對；要掃的資料夾不存在或不是資料夾 → `rejected`。
+- 可逆：是。關聯：T-001。
