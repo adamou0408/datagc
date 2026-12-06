@@ -1,0 +1,64 @@
+{
+  "files": {
+    ".claude/skills/fly-resume/SKILL.md": "15355c16fc8d0dea41407fa031c673b09505fd4b5bab28bd9b904b9513481a46",
+    ".claude/skills/fly-handoff/SKILL.md": "087af6d824314f6ad1ee4a243f36a729f58f56feb51ad8e1ef5c0b4acce759bc",
+    ".claude/skills/fly-switch/SKILL.md": "7f11a38771af2b54cca956e2029f7aa18dda8d322a96f16397750640c5eda1c4",
+    ".claude/skills/fly-brief/SKILL.md": "4bea955b05f2b234ac2c619a54ad325dc217088668bf75b46a1b5c2228c42db1",
+    ".claude/skills/fly-inbox-triage/SKILL.md": "be108894763ae2ac8fe332d269ccabbd52b4dc11535b3f59f7280d2371b1d4ff",
+    ".claude/skills/fly-oq/SKILL.md": "ff6d1c978324ca2944a41d4ec14b414f3f0d191da6b62ec4f46d20323d30533f",
+    ".claude/skills/fly-adopt/SKILL.md": "12e0ffdeabe1961f93bc3f422b6ebf7212aa87748cc568296b91d35ea1ddebf4",
+    ".claude/skills/fly-onboard/SKILL.md": "7ad58f89a3c44c29490b1356b66cf956c9def6f7d527017a8572bacfb768aaaf",
+    ".claude/skills/fly-onboard/cases.md": "c6bdf8b8bf63cc2a4733562b0bd5759d8098e8f360551a72aabcac0e3b821f9c"
+  },
+  "shared": {
+    "AGENTS.md": {
+      "created": true,
+      "restore_ok": true,
+      "sha": "84ee38344a8d451a7392baf8b6ef81f14cd1814e40cd021ebb6e5b8d1a344f9a"
+    },
+    "CLAUDE.md": {
+      "created": true,
+      "restore_ok": true,
+      "sha": "a83c2ad662d21fecfcd387c80eb963f8afc107e1cec1d24c244e4b0a9ae00fbe"
+    },
+    ".claude/settings.json": {
+      "created": true,
+      "restore_ok": true,
+      "sha": "07299df33fc9ed3340cab1e19aacfc014a4e3ba91410712f9ddd5e42a56aef39"
+    }
+  },
+  "options": {
+    "no_hooks": false,
+    "no_perms": false
+  },
+  "settings_added": {
+    "allow": [
+      "Bash(python3 .flywheel/bin/flywheel.py *)",
+      "Bash(python .flywheel/bin/flywheel.py *)",
+      "Bash(git status *)",
+      "Bash(git status)",
+      "Bash(git diff *)",
+      "Bash(git diff)",
+      "Bash(git log *)",
+      "Bash(git branch *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git switch *)",
+      "Bash(git worktree *)"
+    ],
+    "ask": [
+      "Edit(/.flywheel/project.json)",
+      "Bash(git push *)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Bash(git push --force *)",
+      "Bash(git reset --hard *)"
+    ]
+  },
+  "version": "0.6.0",
+  "profile": "core",
+  "target": "claude",
+  "installed_at": "2026-12-06T09:56:11"
+}
