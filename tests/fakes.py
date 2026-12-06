@@ -1,12 +1,11 @@
-"""可替換的儲存來源與可控制的時間，供測試模擬讀取時間、權限、捷徑、「不記錄讀取時間」。"""
+"""可替換的儲存來源與可控制的時間，供測試模擬讀取時間、權限、捷徑、「不記錄讀取時間」。只讀，沒有刪除。"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from datagc.paths import WINDOWS
-from datagc.storage import (DeleteFailed, Entry, Fingerprint, Probe, StorageSource, changed,
-                            last_access_reliable, outside_scope)
+from datagc.storage import Entry, StorageSource, last_access_reliable
 
 TODAY = datetime(2027, 3, 1, tzinfo=timezone.utc)
 GB = 10**9
@@ -34,7 +33,6 @@ class FakeFile:
     atime_ns: int
     mtime_ns: int
     file_id: str
-    deletable: bool = True
 
 
 @dataclass
@@ -43,19 +41,12 @@ class FakeSource(StorageSource):
     unreadable_dirs: set[str] = field(default_factory=set)
     symlinks: dict[str, str] = field(default_factory=dict)
     noatime_dirs: set[str] = field(default_factory=set)
-    deleted: list[str] = field(default_factory=list)
     _next_id: int = 0
 
-    def add(self, path, size=1, read_days_ago=400.0, written_days_ago=400.0, deletable=True):
+    def add(self, path, size=1, read_days_ago=400.0, written_days_ago=400.0):
         self._next_id += 1
         self.files[path] = FakeFile(size, days_ago(read_days_ago), days_ago(written_days_ago),
-                                    f"fake:{self._next_id}", deletable)
-
-    def write(self, path, size=None, at_days_ago=0.0):
-        f = self.files[path]
-        if size is not None:
-            f.size = size
-        f.mtime_ns = days_ago(at_days_ago)
+                                    f"fake:{self._next_id}")
 
     def _under(self, path, folder):
         return self.paths.within(path, (folder,))
@@ -74,31 +65,6 @@ class FakeSource(StorageSource):
 
     def read_time_reliable(self, folder):
         return not any(self._under(folder, d) for d in self.noatime_dirs)
-
-    def probe(self, path):
-        if path in self.symlinks:
-            return Probe(status="symlink", real_path=self.symlinks[path])
-        f = self.files.get(path)
-        if f is None:
-            return Probe(status="missing", real_path=path)
-        return Probe(status="file", real_path=path,
-                     fingerprint=Fingerprint(f.size, f.mtime_ns, f.file_id))
-
-    def delete(self, path, root, expected):
-        p = self.probe(path)
-        if p.status == "symlink":
-            raise changed("現在是捷徑")
-        if not self._under(p.real_path, root):
-            raise outside_scope(p.real_path)
-        if p.status == "missing":
-            raise changed("檔案已不存在")
-        if p.fingerprint != expected:
-            raise changed()
-        f = self.files[path]
-        if not f.deletable:
-            raise DeleteFailed("no_permission")
-        del self.files[path]
-        self.deleted.append(path)
 
 
 @dataclass

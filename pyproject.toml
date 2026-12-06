@@ -1,7 +1,7 @@
 [project]
 name = "datagc"
 version = "0.1.0"
-description = "MCP server：找出並回收儲存空間（H-001 第一版：單機資料夾）"
+description = "MCP server：找出佔空間的舊檔，只產報告、不刪任何檔案（H-001 第一版：單機資料夾）"
 requires-python = ">=3.11"
 dependencies = ["mcp>=2.3"]
 

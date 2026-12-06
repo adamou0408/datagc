@@ -1,10 +1,10 @@
-"""Windows 支援中與平台相依、但可在 Linux 上測的部分（純函式與注入假的 Win32 呼叫）。
+"""Windows 支援中與平台相依、但可在 Linux 上測的部分（純函式與覆寫 lstat、注入登錄值）。
 
-對應：specs/H-001-reclaim.md 不變式 3、5、12；R4-例3、例4。
+對應：specs/H-001-reclaim.md 不變式 3、5、9；R4-例3、例4。
 """
 import pytest
 
-from datagc.paths import POSIX, WINDOWS
+from datagc.paths import NATIVE, POSIX, WINDOWS
 
 
 @pytest.mark.parametrize("path", ["D:\\old\\a.iso", "d:\\OLD\\a.iso", "D:/old/a.iso", "d:/old\\A.ISO", "D:\\"])
@@ -48,6 +48,29 @@ def test_config_rejects_non_absolute_windows_folders(tmp_path, folder):
     p.write_text(f"allowed_folders = ['{folder}']")
     with pytest.raises(ConfigError):
         load_config(p, rules=WINDOWS)
+
+
+@pytest.mark.parametrize("body", [
+    'allowed_folders = ["D:\\data"]',   # \d 不是合法的跳脫字元
+    'allowed_folders = ["D:\\"]',       # \" 讓字串沒有結束
+    "state_dir = \"C:\\Users\\me\"",   # \U 被當成 Unicode 跳脫
+])
+def test_double_quoted_windows_path_says_use_single_quotes(tmp_path, body):
+    from datagc.config import ConfigError, load_config
+    p = tmp_path / "datagc.toml"
+    p.write_text(body, encoding="utf-8")
+    with pytest.raises(ConfigError) as e:
+        load_config(p, rules=WINDOWS)
+    assert "Windows 路徑請用單引號" in str(e.value) and str(p) in str(e.value)
+
+
+def test_invalid_toml_without_backslash_has_no_windows_hint(tmp_path):
+    from datagc.config import ConfigError, load_config
+    p = tmp_path / "datagc.toml"
+    p.write_text('allowed_folders = ["/data"', encoding="utf-8")
+    with pytest.raises(ConfigError) as e:
+        load_config(p)
+    assert "不是有效的 TOML" in str(e.value) and "單引號" not in str(e.value)
 
 
 # ---- 不變式 3：DisableLastAccess 0／2 可信，1／3 整台電腦不可信
@@ -99,15 +122,21 @@ def test_is_link_stat_treats_every_reparse_point_as_link(st, expected):
 
 
 class _MarkedReparse(LocalFolderSource):
-    """在 Linux 上模擬 Windows：指定的資料夾在 lstat 時帶 FILE_ATTRIBUTE_REPARSE_POINT（像目錄連接）。"""
+    """在真的暫存資料夾上模擬重新導向點：指定的資料夾在 lstat 時帶 FILE_ATTRIBUTE_REPARSE_POINT（像目錄連接）。
+
+    路徑規則用執行平台的（NATIVE）：在 Windows 上用 POSIX 規則時，posixpath.abspath 會把 `C:\\...`
+    當相對路徑接在目前目錄後，逐段檢查的每一層都 lstat 失敗，等於沒檢查（T-003 在 Windows 的失敗原因）。
+    比對前先用 paths.key 正規化（Windows 不分大小寫、`/` 與 `\\` 相同）。"""
+
+    paths = NATIVE
 
     def __init__(self, marked):
         super().__init__()
-        self.marked = {str(m) for m in marked}
+        self.marked = {self.paths.key(str(m)) for m in marked}
 
     def _lstat(self, path):
         st = os.lstat(path)
-        attrs = FILE_ATTRIBUTE_REPARSE_POINT if str(path) in self.marked else 0
+        attrs = FILE_ATTRIBUTE_REPARSE_POINT if self.paths.key(str(path)) in self.marked else 0
         return SimpleNamespace(st_mode=st.st_mode, st_file_attributes=attrs, st_size=st.st_size,
                                st_atime_ns=st.st_atime_ns, st_mtime_ns=st.st_mtime_ns,
                                st_dev=st.st_dev, st_ino=st.st_ino)
@@ -131,170 +160,41 @@ def test_walk_into_folder_below_reparse_point_is_refused(tmp_path):
     assert got == [("symlink", str(tmp_path / "data" / "link"))]
 
 
-# ---- 不變式 12：Windows 刪除（控制代碼）。Win32 呼叫以假的 api 注入。
+# ---- 檔案識別碼、路徑中間的目錄連接、依平台選實作
 
-from datagc.storage import filetime_to_ns, strip_extended_prefix, windows_file_id
-
-
-@pytest.mark.parametrize("raw, expected", [
-    ("\\\\?\\D:\\old\\a.iso", "D:\\old\\a.iso"),
-    ("\\\\?\\UNC\\server\\share\\a", "\\\\server\\share\\a"),
-    ("D:\\old\\a.iso", "D:\\old\\a.iso"),
-])
-def test_strip_extended_prefix(raw, expected):
-    assert strip_extended_prefix(raw) == expected
-
-
-def test_filetime_matches_python_st_mtime_ns():
-    # 2027-03-01T00:00:00Z：FILETIME 以 1601 起算、單位 100ns
-    unix_ns = 1803945600 * 10**9 + 1234500
-    assert filetime_to_ns(116444736000000000 + unix_ns // 100) == unix_ns
+from datagc.storage import WindowsFolderSource, windows_file_id
 
 
 def test_windows_file_id_uses_low_32_bit_volume_serial_and_64_bit_index():
-    # os.stat 可能給 64 位元的磁碟區序號與 128 位元的檔案識別碼；控制代碼給 32＋64 位元
+    # os.stat 可能給 64 位元的磁碟區序號與 128 位元的檔案識別碼；只取低 32＋64 位元
     assert windows_file_id(0x1234_5678_9ABC_DEF0, (1 << 64) | 0x42) == windows_file_id(0x9ABC_DEF0, 0x42)
     assert windows_file_id(0x9ABC_DEF0, 0x42) != windows_file_id(0x9ABC_DEF0, 0x43)
 
 
-from datagc.storage import DeleteRefused, Fingerprint, HandleInfo, WindowsFolderSource
-
-FP = Fingerprint(400, 1_700_000_000 * 10**9, "1234:42")
 DIR = SimpleNamespace(st_mode=stat_mod.S_IFDIR, st_file_attributes=0x10)
 JUNCTION = SimpleNamespace(st_mode=stat_mod.S_IFDIR, st_file_attributes=0x10 | FILE_ATTRIBUTE_REPARSE_POINT)
 
 
-class FakeWinApi:
-    """假的 Win32：open 依路徑回控制代碼；final_path 可指定（模擬中途上層被換成目錄連接）。"""
-
-    def __init__(self, final=None, info=None, open_error=None, delete_error=None):
-        self.final = final
-        self.info_value = info or HandleInfo(attributes=0x20, fingerprint=FP)
-        self.open_error, self.delete_error = open_error, delete_error
-        self.calls = []
-
-    def open(self, path):
-        self.calls.append(("open", path))
-        if self.open_error:
-            raise self.open_error
-        self.opened = path
-        return 7
-
-    def final_path(self, h):
-        return "\\\\?\\" + (self.final or self.opened)
-
-    def info(self, h):
-        return self.info_value
-
-    def mark_delete(self, h):
-        self.calls.append(("mark_delete", h))
-        if self.delete_error:
-            raise self.delete_error
-
-    def close(self, h):
-        self.calls.append(("close", h))
-
-
 class FakeWinSource(WindowsFolderSource):
-    def __init__(self, api, stats=None):
-        super().__init__(disable_last_access=lambda: 2, api=api)
+    """正式的 WindowsFolderSource，只把 lstat 換成登記好的結果（其餘路徑都是一般資料夾）。"""
+
+    def __init__(self, stats=None):
+        super().__init__(disable_last_access=lambda: 2)
         self.stats = {WINDOWS.key(k): v for k, v in (stats or {}).items()}
 
     def _lstat(self, path):
         return self.stats.get(WINDOWS.key(path), DIR)
 
 
-def _refused(src, path="D:\\old\\a.iso", root="D:\\", expected=FP):
-    with pytest.raises(DeleteRefused) as e:
-        src.delete(path, root, expected)
-    return e.value
-
-
-def test_windows_delete_checks_and_deletes_through_the_same_handle():
-    api = FakeWinApi()
-    FakeWinSource(api).delete("D:\\old\\a.iso", "D:\\", FP)
-    assert api.calls == [("open", "D:\\old\\a.iso"), ("mark_delete", 7), ("close", 7)]
-
-
-def test_windows_delete_final_path_compared_case_insensitively():
-    api = FakeWinApi(final="D:\\OLD\\A.ISO")
-    FakeWinSource(api).delete("d:/old/a.iso", "D:\\", FP)
-    assert ("mark_delete", 7) in api.calls
-
-
-def test_windows_delete_refuses_when_handle_resolves_outside_scope():
-    # 上層檢查之後、開檔之前，D:\old 被換成指向 C:\Windows 的目錄連接；指紋也被做得一樣
-    api = FakeWinApi(final="C:\\Windows\\a.iso")
-    e = _refused(FakeWinSource(api))
-    assert e.outcome == "skipped_outside_scope"
-    assert ("mark_delete", 7) not in api.calls and api.calls[-1] == ("close", 7)
-
-
-def test_windows_delete_refuses_when_handle_resolves_elsewhere_inside_scope():
-    api = FakeWinApi(final="D:\\other\\a.iso")
-    assert _refused(FakeWinSource(api)).outcome == "skipped_outside_scope"
-    assert ("mark_delete", 7) not in api.calls
-
-
-def test_windows_delete_refuses_parent_junction_before_opening():
-    api = FakeWinApi()
-    e = _refused(FakeWinSource(api, stats={"D:\\old": JUNCTION}))
-    assert e.outcome == "skipped_outside_scope" and api.calls == []
-
-
-def test_windows_delete_refuses_root_below_junction():
-    api = FakeWinApi()
-    e = _refused(FakeWinSource(api, stats={"D:\\link": JUNCTION}), "D:\\link\\a.iso", "D:\\link")
-    assert e.outcome == "skipped_outside_scope" and api.calls == []
-
-
-def test_windows_delete_refuses_path_outside_root():
-    api = FakeWinApi()
-    assert _refused(FakeWinSource(api), "C:\\Windows\\a.iso").outcome == "skipped_outside_scope"
-    assert _refused(FakeWinSource(api), "D:\\").outcome == "skipped_outside_scope"
-    assert api.calls == []
-
-
-@pytest.mark.parametrize("info, detail", [
-    (HandleInfo(attributes=0x20 | FILE_ATTRIBUTE_REPARSE_POINT, fingerprint=FP), "捷徑"),
-    (HandleInfo(attributes=0x10, fingerprint=FP), "一般檔案"),
-    (HandleInfo(attributes=0x20, fingerprint=Fingerprint(401, FP.mtime_ns, FP.file_id)), ""),
-    (HandleInfo(attributes=0x20, fingerprint=Fingerprint(FP.size, FP.mtime_ns + 1, FP.file_id)), ""),
-    (HandleInfo(attributes=0x20, fingerprint=Fingerprint(FP.size, FP.mtime_ns, "1234:43")), ""),
+@pytest.mark.parametrize("folder", [
+    "D:\\data\\link\\sub", "d:/DATA/LINK/sub", "D:\\Data/Link\\.\\sub\\", "d:\\data\\x\\..\\LiNk\\sub",
 ])
-def test_windows_delete_skips_changed_file(info, detail):
-    api = FakeWinApi(info=info)
-    e = _refused(FakeWinSource(api))
-    assert e.outcome == "skipped_changed" and detail in e.reason
-    assert ("mark_delete", 7) not in api.calls and api.calls[-1] == ("close", 7)
-
-
-def test_windows_delete_missing_file_or_parent_is_changed():
-    assert _refused(FakeWinSource(FakeWinApi(open_error=FileNotFoundError(2, "gone")))).outcome == "skipped_changed"
-
-    class MissingParent(FakeWinSource):
-        def _lstat(self, path):
-            raise FileNotFoundError(path)
-    assert _refused(MissingParent(FakeWinApi())).outcome == "skipped_changed"
-
-
-def _winerror(cls, code):
-    e = cls(13, "denied")
-    e.winerror = code
-    return e
-
-
-@pytest.mark.parametrize("kw, reason", [
-    ({"open_error": _winerror(PermissionError, 5)}, "no_permission"),
-    ({"open_error": _winerror(PermissionError, 32)}, "in_use"),
-    ({"delete_error": _winerror(PermissionError, 5)}, "no_permission"),
-])
-def test_windows_delete_failures_map_to_failed(kw, reason):
-    api = FakeWinApi(**kw)
-    e = _refused(FakeWinSource(api))
-    assert (e.outcome, e.reason) == ("failed", reason)
-    if "delete_error" in kw:
-        assert api.calls[-1] == ("close", 7)
+def test_windows_walk_refuses_intermediate_junction_regardless_of_case_and_slashes(folder):
+    # 目錄連接登記成 D:\data\link，掃描路徑的大小寫與分隔符不同
+    src = FakeWinSource(stats={"D:\\data\\link": JUNCTION})
+    got = list(src.walk(folder))
+    assert [e.kind for e in got] == ["symlink"]
+    assert WINDOWS.same(got[0].path, "D:\\data\\link")
 
 
 def test_server_picks_storage_source_by_platform():
@@ -321,33 +221,6 @@ def test_windows_isabs_requires_drive_and_root_on_every_python_version(path, exp
 def test_posix_isabs_unchanged(path):
     assert POSIX.isabs(path)
     assert not POSIX.isabs(path.lstrip("/") or "data")
-
-
-from datagc.storage import long_path  # noqa: E402
-
-LONG_DIR = "D:\\" + "\\".join(["d" * 50] * 5)  # 超過 260 字元
-
-
-@pytest.mark.parametrize("path, expected", [
-    ("D:\\old\\a.iso", "D:\\old\\a.iso"),
-    (LONG_DIR + "\\a.iso", "\\\\?\\" + LONG_DIR + "\\a.iso"),
-    ("\\\\server\\share\\" + "s" * 260, "\\\\?\\UNC\\server\\share\\" + "s" * 260),
-    ("\\\\?\\" + LONG_DIR, "\\\\?\\" + LONG_DIR),  # 已有前綴就不再加
-])
-def test_long_path_adds_extended_prefix_only_beyond_260_chars(path, expected):
-    assert long_path(path) == expected
-
-
-def test_windows_delete_long_path_opens_with_prefix_and_compares_without_it():
-    path = LONG_DIR + "\\a.iso"
-
-    class Api(FakeWinApi):
-        def final_path(self, h):
-            return self.opened  # 開檔用 \\?\ 路徑，最終路徑也帶前綴
-
-    api = Api()
-    FakeWinSource(api).delete(path, "D:\\", FP)
-    assert api.calls == [("open", "\\\\?\\" + path), ("mark_delete", 7), ("close", 7)]
 
 
 @pytest.mark.parametrize("bad", ["2", b"\x02", None, [2]])

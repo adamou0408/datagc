@@ -1,5 +1,5 @@
-"""specs/features/H-001-reclaim.feature 的 16 個情境，一個情境一個測試。"""
-from datetime import timedelta
+"""specs/features/H-001-reclaim.feature 的 14 個情境（第一版只產報告，D-012），一個情境一個測試。"""
+import copy
 
 import anyio
 import pytest
@@ -8,7 +8,6 @@ from mcp.types import Implementation
 
 from datagc.config import Config
 from datagc.core import Service
-from datagc.lists import ListStore
 from datagc.server import build_server
 from fakes import GB, FakeWindowsSource
 
@@ -31,15 +30,17 @@ def test_R5_ex1_file_unread_and_unwritten_for_400_days_is_listed(service, source
 def test_R1_ex1_lists_numbered_candidates_without_deleting(service, source):
     for n in range(4):
         source.add(f"/var/log/old{n}.log", size=50 * GB, read_days_ago=500, written_days_ago=600)
-    before = dict(source.files)
+    before = copy.deepcopy(source.files)
     out = service.scan("/var/log")
     assert out["result"] == "candidates_found"
-    assert out["list_id"]
+    # 介面契約的欄位；第一版不保存報告，沒有 list_id（D-012）
+    assert set(out) == {"result", "folder", "files_examined", "items", "total_bytes", "skipped",
+                        "undeterminable", "message"}
     assert [i["number"] for i in out["items"]] == [1, 2, 3, 4]
     for item in out["items"]:
         assert set(item) == {"number", "path", "size_bytes", "last_read", "last_written"}
     assert out["total_bytes"] == 200 * GB
-    assert source.deleted == [] and source.files == before
+    assert source.files == before  # 所有檔案都還在、內容（大小、時間）沒變
 
 
 def test_R5_ex2_old_file_read_last_month_is_not_listed(service, source):
@@ -97,49 +98,6 @@ def test_R5_ex3_disk_not_recording_read_time_is_undeterminable(service, source):
     assert "/data 無法判斷多久沒被讀取" in out["message"]
 
 
-def _five_item_list(service, source):
-    for n in range(1, 6):
-        source.add(f"/data/f{n}.bin", size=n * GB)
-    out = service.scan("/data")
-    assert len(out["items"]) == 5
-    return out["list_id"]
-
-
-def test_R2_ex1_only_confirmed_items_are_deleted(service, source):
-    list_id = _five_item_list(service, source)
-    out = service.reclaim(list_id, [1, 2, 4])
-    assert sorted(source.deleted) == ["/data/f1.bin", "/data/f2.bin", "/data/f4.bin"]
-    assert set(source.files) == {"/data/f3.bin", "/data/f5.bin"}
-    assert [(r["number"], r["outcome"]) for r in out["results"]] == [(1, "deleted"), (2, "deleted"), (4, "deleted")]
-    assert out["freed_bytes"] == 7 * GB
-
-
-def test_R2_ex2_item_changed_after_scan_is_skipped(service, source):
-    source.add("/data/f1.bin", size=GB)
-    source.add("/data/f2.bin", size=GB)
-    list_id = service.scan("/data")["list_id"]
-    source.write("/data/f1.bin", size=2 * GB)  # 掃描後被改過
-    out = service.reclaim(list_id, [1, 2])
-    assert source.deleted == ["/data/f2.bin"]
-    r1, r2 = out["results"]
-    assert (r1["number"], r1["outcome"]) == (1, "skipped_changed")
-    assert "掃描後被改過，已跳過" in r1["reason"]
-    assert (r2["number"], r2["outcome"]) == (2, "deleted")
-    assert out["freed_bytes"] == GB
-
-
-def test_R2_ex3_one_item_failing_does_not_stop_others(service, source):
-    source.add("/data/f1.bin")
-    source.add("/data/f2.bin")
-    source.add("/data/f3.bin", deletable=False)
-    list_id = service.scan("/data")["list_id"]
-    out = service.reclaim(list_id, [1, 2, 3])
-    assert source.deleted == ["/data/f1.bin", "/data/f2.bin"]
-    r3 = out["results"][2]
-    assert (r3["number"], r3["outcome"]) == (3, "failed")
-    assert "no_permission" in r3["reason"]
-
-
 # ---- R3：跨 AI 平台。用兩個不同名稱的 MCP 客戶端，透過真正的 MCP 協定呼叫工具。
 
 
@@ -163,55 +121,29 @@ def test_R3_ex1_scan_from_different_mcp_clients_gives_same_list(service, source)
     from_other = call(service, "other-mcp-client", "scan", {"folder": "/data"})
     assert from_claude["items"] == from_other["items"]
     assert [i["path"] for i in from_claude["items"]] == ["/data/a/b.bin", "/data/m.bin", "/data/z.bin"]
-    assert from_claude["list_id"] != from_other["list_id"]
-
-
-def test_R3_ex2_delete_from_yesterdays_list_on_another_platform(config, source, clock):
-    yesterday = Service(config=config, source=source, store=ListStore(config.state_dir, clock), clock=clock)
-    for n in (1, 2, 3):
-        source.add(f"/data/f{n}.bin", size=GB)
-    list_id = call(yesterday, "claude-ai", "scan", {"folder": "/data"})["list_id"]
-
-    clock.now += timedelta(days=1)
-    source.write("/data/f3.bin", at_days_ago=0)  # 隔天有人改了第 3 項
-    probed = []
-    real_probe = source.probe
-    source.probe = lambda p: probed.append(p) or real_probe(p)
-    # 另一個平台：新的 server 實例（如同重新啟動的行程），只共用伺服器本機的清單目錄
-    today = Service(config=config, source=source, store=ListStore(config.state_dir, clock), clock=clock)
-    out = call(today, "other-mcp-client", "reclaim", {"list_id": list_id, "items": [1, 2]})
-    assert [(r["number"], r["outcome"]) for r in out["results"]] == [(1, "deleted"), (2, "deleted")]
-    assert source.deleted == ["/data/f1.bin", "/data/f2.bin"]
-    assert probed == ["/data/f1.bin", "/data/f2.bin"]  # 刪前仍逐項檢查
-    out3 = call(today, "other-mcp-client", "reclaim", {"list_id": list_id, "items": [3]})
-    assert out3["results"][0]["outcome"] == "skipped_changed"
-    assert "/data/f3.bin" in source.files
 
 
 # ---- R4-例3、例4：Windows（假的 Windows 儲存來源：Windows 路徑規則＋DisableLastAccess）
 
 
 @pytest.fixture
-def windows(tmp_path, clock):
+def windows(clock):
     def make(disable_last_access=2):
         source = FakeWindowsSource(disable_last_access=disable_last_access)
-        config = Config(allowed_folders=("D:\\",), state_dir=tmp_path / "state")
-        return Service(config=config, source=source, store=ListStore(config.state_dir, clock),
-                       clock=clock), source
+        config = Config(allowed_folders=("D:\\",))
+        return Service(config=config, source=source, clock=clock), source
     return make
 
 
-def test_R4_ex3_windows_d_drive_scan_and_reclaim(windows):
+def test_R4_ex3_windows_d_drive_scan(windows):
     service, source = windows(disable_last_access=2)  # 這台電腦記錄上次存取時間
     source.add("D:\\old\\a.iso", size=4 * GB, read_days_ago=400, written_days_ago=400)
     source.add("D:\\new\\b.iso", read_days_ago=3)
     out = service.scan("D:\\")
     assert out["result"] == "candidates_found"
     assert [i["path"] for i in out["items"]] == ["D:\\old\\a.iso"]
-    res = service.reclaim(out["list_id"], [1])
-    assert [(r["number"], r["outcome"]) for r in res["results"]] == [(1, "deleted")]
-    assert source.deleted == ["D:\\old\\a.iso"]
-    assert res["freed_bytes"] == 4 * GB and "4.0GB" in res["message"]
+    assert out["total_bytes"] == 4 * GB and "4.0GB" in out["message"]
+    assert "D:\\old\\a.iso" in source.files  # 仍然存在
 
 
 def test_R4_ex3_windows_scan_accepts_lowercase_and_forward_slashes(windows):
@@ -219,7 +151,7 @@ def test_R4_ex3_windows_scan_accepts_lowercase_and_forward_slashes(windows):
     source.add("D:\\old\\a.iso")
     out = service.scan("d:/old/")
     assert out["result"] == "candidates_found" and out["folder"] == "d:\\old"
-    assert service.reclaim(out["list_id"], [1])["results"][0]["outcome"] == "deleted"
+    assert [i["path"] for i in out["items"]] == ["D:\\old\\a.iso"]
 
 
 @pytest.mark.parametrize("value", [1, 3])
@@ -247,3 +179,38 @@ def test_R4_ex4_windows_junction_pointing_outside_is_not_followed(windows):
     assert paths == ["D:\\old\\a.iso"]
     assert not any(p.lower().startswith(("c:\\windows", "d:\\link")) for p in paths)
     assert {"path": "D:\\link", "reason": "symlink_not_followed"} in out["skipped"]
+
+
+# ---- R6：只產報告，沒有刪除工具（D-012）。用真的 MCP 客戶端透過 MCP 協定列工具、呼叫工具。
+
+
+async def _list_tools(service):
+    async with Client(build_server(service), client_info=Implementation(name="claude-ai", version="1.0"),
+                      raise_exceptions=True) as client:
+        return (await client.list_tools()).tools
+
+
+def test_R6_ex1_only_scan_tool_is_listed(service):
+    tools = anyio.run(_list_tools, service)
+    assert [t.name for t in tools] == ["scan"]
+    assert set(tools[0].input_schema["properties"]) == {"folder"}  # 只有「要掃描的資料夾」，沒有清單或刪除參數
+
+
+async def _try_tool(service, tool, args):
+    async with Client(build_server(service), client_info=Implementation(name="claude-ai", version="1.0")) as client:
+        return await client.call_tool(tool, args)
+
+
+def test_R6_ex2_asking_to_delete_has_no_way_to_delete(service, source):
+    source.add("/data/a.bin", size=GB)
+    report = call(service, "claude-ai", "scan", {"folder": "/data"})
+    assert report["items"][0]["number"] == 1 and report["items"][0]["path"] == "/data/a.bin"
+    before = copy.deepcopy(source.files)
+    # 「把報告第 1 項刪掉」：AI 平台找不到任何能刪除、移動或修改檔案的工具
+    for tool, args in [("reclaim", {"items": [1]}), ("delete", {"path": "/data/a.bin"}),
+                       ("move", {"path": "/data/a.bin"})]:
+        result = anyio.run(_try_tool, service, tool, args)
+        assert result.is_error and "Unknown tool" in result.content[0].text
+    assert not any(hasattr(service, name) for name in ("reclaim", "delete", "store"))
+    assert not any(hasattr(source, name) for name in ("delete", "probe"))
+    assert source.files == before and "/data/a.bin" in source.files

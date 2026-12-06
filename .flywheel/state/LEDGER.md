@@ -12,3 +12,4 @@
 | 2026-12-06 | H-001 L2→L3（例子、情境、規格）＋H-002 L1＋封存舊對話 | lead | single | strong | 雲端 | S | 0 | 9 | 0 | 14 個驗收情境、specs/H-001-reclaim.md、H-002 假設卡 | 例子對齊三輪各 3 題；OQ-005 待答 |
 | 2026-12-06 | T-001 H-001 實作（scan／reclaim MCP server） | implementer＋verifier | full | standard | 雲端 | M | 1 | 1 | 0 | Python MCP server、60 個測試（14 個情境）、捷徑與競態防護 | 退回 1 次：掃描經中間捷徑外洩範圍外檔名 |
 | 2026-12-06 | T-002 H-001 支援 Windows（變更分流＋實作） | lead＋implementer＋verifier | full | standard | 雲端 | M | 1 | 2 | 0 | Windows 儲存來源、paths 規則、89 個新測試、8 個真機測試 | 退回 1 次：Python 3.11／3.12 isabs 差異；真機部分待使用者 Windows 驗證 |
+| 2026-12-06 | T-003 Windows 測試修正＋T-004 拿掉刪除（未驗收，專案暫停） | lead＋implementer | full | standard | 雲端 | M | 0 | 5 | 1 | 只讀靜態檢查測試、R6、14 個情境、Windows 真機掃描測試 | 中斷 1：使用者暫停專案，驗收未完成；使用者對刪檔工具感到恐懼 → D-012 |

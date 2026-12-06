@@ -37,3 +37,10 @@
 - adam 於 2026-12-06 完成上手練習 1～6。→ 人：adam 2026-12-06
 - 最近一年有被寫入的檔案（例如持續寫入的 log）不算舊檔，即使一年沒被讀。→ 人：adam 2026-12-06
 - 換線或接手後，datagc 只留一個「datagc main」對話；其他 datagc 對話在確認內容都已推上分支後封存（與 switch skill「不封存」不同，以使用者為準）。→ 人：adam 2026-12-06
+
+- 在 Windows 上用 POSIX 規則的來源（LocalFolderSource 或繼承它的測試替身）時，posixpath.abspath 把 `C:\...` 當相對路徑接在目前目錄後，逐段 lstat 全失敗＝沒檢查捷徑。測試替身要跨平台就設 `paths = NATIVE`，比對路徑一律用 `paths.key`。→ T-003
+- 測試寫 TOML 設定檔時路徑用單引號字面字串、`write_text(..., encoding="utf-8")`；雙引號裡的 `C:\Users` 會被當 `\U` 跳脫。Linux 路徑規則的設定檔測試要明寫 `rules=POSIX`。→ T-003
+- Windows 真機測試用 `_winapi.CreateJunction(target, link)` 建目錄連接（不需特殊權限）；符號連結需要特殊權限（WinError 1314），不要在測試裡用 os.symlink。→ T-003
+
+- 「程式不能刪檔」用 `tests/test_read_only.py` 的 `violations()` 靜態檢查 src/（語法樹抓 unlink／rename／mkdir／open 寫入模式等，文字抓 DeleteFile、ctypes 等）；新增禁止項時同時加一個正例，確認檢查不會空過。→ T-004
+- 用 uv 建 3.11 venv 跑 `pip install .` 會在 repo 留下 `build/` 與 `src/datagc.egg-info`，跑完要刪；venv 放 scratchpad。→ T-004
