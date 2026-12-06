@@ -13,8 +13,8 @@
     "source": [],
     "protected": [],
     "generated": [],
-    "specs": "",
-    "features": "",
+    "specs": "specs",
+    "features": "specs/features",
     "contracts": ""
   },
   "disabled": [],
