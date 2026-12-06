@@ -1,12 +1,11 @@
 """規則：允許範圍、舊檔判斷、指紋比對。工具層透過 Service 使用，不直接碰作業系統。"""
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
-from .config import Config, normalize, within
+from .config import Config
 from .lists import ListStore
 from .storage import DeleteRefused, Fingerprint, StorageSource
 
@@ -41,8 +40,9 @@ class Service:
         scope = "、".join(allowed)
         if not allowed:
             return self._reject("尚未設定允許範圍，所有掃描都拒絕")
-        folder = normalize(folder)
-        if not within(folder, allowed):
+        paths = self.source.paths  # 路徑規則跟著儲存來源（Windows 不分大小寫）
+        folder = paths.normalize(folder)
+        if not paths.within(folder, allowed):
             return self._reject(f"{folder} 不在允許範圍；允許範圍：{scope}")
         cutoff_ns = int((self.clock() - OLD_AFTER).timestamp() * 10**9)
         examined = 0
@@ -57,8 +57,8 @@ class Service:
 
         def topmost_unreliable(d: str) -> str:
             # d 在掃描資料夾內；往上找，直到掃描資料夾或遇到可信的上層為止
-            while d != folder and not is_reliable(os.path.dirname(d)):
-                d = os.path.dirname(d)
+            while not paths.same(d, folder) and not is_reliable(paths.dirname(d)):
+                d = paths.dirname(d)
             return d
 
         try:
@@ -72,7 +72,7 @@ class Service:
                 skipped.append({"path": e.path, "reason": "no_permission"})
             elif e.kind == "file":
                 examined += 1
-                d = os.path.dirname(e.path)
+                d = paths.dirname(e.path)
                 if not is_reliable(d):
                     undeterminable.add(topmost_unreliable(d))
                     continue
@@ -109,7 +109,7 @@ class Service:
         """刪前重新檢查：仍在允許範圍內、不是捷徑、指紋與掃描時相同。回傳 (outcome, reason)。
         捷徑與指紋的檢查由儲存來源在刪除的同一次操作內完成，避免檢查後被調包。"""
         path = it["path"]
-        roots = [r for r in self.config.allowed_folders if within(path, (r,))]
+        roots = [r for r in self.config.allowed_folders if self.source.paths.within(path, (r,))]
         if not roots:
             return "skipped_outside_scope", "已不在允許範圍，已跳過"
         expected = Fingerprint(it["size"], it["mtime_ns"], it["file_id"])

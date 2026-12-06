@@ -4,7 +4,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from datagc.storage import DeleteFailed, Entry, Fingerprint, Probe, StorageSource, changed, outside_scope
+from datagc.paths import WINDOWS
+from datagc.storage import (DeleteFailed, Entry, Fingerprint, Probe, StorageSource, changed,
+                            last_access_reliable, outside_scope)
 
 TODAY = datetime(2027, 3, 1, tzinfo=timezone.utc)
 GB = 10**9
@@ -35,10 +37,6 @@ class FakeFile:
     deletable: bool = True
 
 
-def _under(path: str, folder: str) -> bool:
-    return path == folder or path.startswith(folder.rstrip("/") + "/")
-
-
 @dataclass
 class FakeSource(StorageSource):
     files: dict[str, FakeFile] = field(default_factory=dict)
@@ -59,20 +57,23 @@ class FakeSource(StorageSource):
             f.size = size
         f.mtime_ns = days_ago(at_days_ago)
 
+    def _under(self, path, folder):
+        return self.paths.within(path, (folder,))
+
     def walk(self, folder):
         for d in sorted(self.unreadable_dirs):
-            if _under(d, folder):
+            if self._under(d, folder):
                 yield Entry(kind="no_permission", path=d)
         for link in sorted(self.symlinks):
-            if _under(link, folder):
+            if self._under(link, folder):
                 yield Entry(kind="symlink", path=link)
         for path, f in self.files.items():
-            if _under(path, folder) and not any(_under(path, d) for d in self.unreadable_dirs):
+            if self._under(path, folder) and not any(self._under(path, d) for d in self.unreadable_dirs):
                 yield Entry(kind="file", path=path, size=f.size, atime_ns=f.atime_ns,
                             mtime_ns=f.mtime_ns, file_id=f.file_id)
 
     def read_time_reliable(self, folder):
-        return not any(_under(folder, d) for d in self.noatime_dirs)
+        return not any(self._under(folder, d) for d in self.noatime_dirs)
 
     def probe(self, path):
         if path in self.symlinks:
@@ -87,7 +88,7 @@ class FakeSource(StorageSource):
         p = self.probe(path)
         if p.status == "symlink":
             raise changed("現在是捷徑")
-        if not _under(p.real_path, root):
+        if not self._under(p.real_path, root):
             raise outside_scope(p.real_path)
         if p.status == "missing":
             raise changed("檔案已不存在")
@@ -98,3 +99,14 @@ class FakeSource(StorageSource):
             raise DeleteFailed("no_permission")
         del self.files[path]
         self.deleted.append(path)
+
+
+@dataclass
+class FakeWindowsSource(FakeSource):
+    """Windows 路徑規則（不分大小寫、`/` 與 `\\` 混用）；讀取時間可信度看整台電腦的 DisableLastAccess。"""
+
+    paths = WINDOWS
+    disable_last_access: int = 2
+
+    def read_time_reliable(self, folder):
+        return last_access_reliable(self.disable_last_access)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 from datetime import datetime, timezone
 from typing import Any
 
@@ -11,7 +12,7 @@ from mcp.server.mcpserver import MCPServer
 from .config import load_config
 from .core import Service
 from .lists import ListStore
-from .storage import LocalFolderSource
+from .storage import LocalFolderSource, StorageSource, WindowsFolderSource
 
 
 def build_server(service: Service) -> MCPServer:
@@ -33,6 +34,13 @@ def build_server(service: Service) -> MCPServer:
     return server
 
 
+def make_local_source(platform: str = sys.platform) -> StorageSource:
+    """依平台選本機資料夾實作：Windows 看 DisableLastAccess、用控制代碼刪除；其他看 /proc/mounts。"""
+    if platform == "win32":
+        return WindowsFolderSource()
+    return LocalFolderSource()
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -43,7 +51,7 @@ def main(argv: list[str] | None = None) -> None:
                         help="TOML 設定檔路徑（預設讀環境變數 DATAGC_CONFIG）")
     args = parser.parse_args(argv)
     config = load_config(args.config)
-    service = Service(config=config, source=LocalFolderSource(),
+    service = Service(config=config, source=make_local_source(),
                       store=ListStore(config.state_dir, _now), clock=_now)
     build_server(service).run("stdio")
 

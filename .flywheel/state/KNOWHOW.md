@@ -13,6 +13,10 @@
 - 環境裝的 `mcp` 是 2.x：`from mcp.server.fastmcp import FastMCP` 會失敗，改用 `from mcp.server.mcpserver import MCPServer`；測試可用 `mcp.Client(server_instance)` 在同一行程連線，`StdioServerParameters` 起子行程。→ T-001
 - 這個環境以 root 執行，chmod 擋不住讀寫；權限情境用 `tests/fakes.py` 的 `FakeSource` 模擬，不要用真檔案。讀取時間可用 `os.utime(ns=(atime, mtime))` 設定。→ T-001
 
+- Windows 相依的邏輯在 Linux 上測：路徑用 `datagc.paths.WINDOWS`（ntpath，不分大小寫）、Win32 刪除流程注入假的 api（`tests/test_windows.py` 的 `FakeWinApi`）、`_lstat` 覆寫模擬重新導向點；真機測試在 `tests/test_windows_real.py`（skipif 非 win32）。→ T-002
+- Windows 上 `DirEntry.stat()` 的 st_ino／st_dev 永遠是 0，要指紋必須用 `os.lstat`；os.stat 的序號／識別碼可能比 GetFileInformationByHandle 寬，比對前取低 32／64 位元（`windows_file_id`）。→ T-002
+- ctypes.wintypes 在 Linux 上 DWORD 是 8 位元組，結構大小與 Windows 不同；在 Linux 只能驗證程式能建立，不能驗證位元組佈局。→ T-002
+
 ## 這個專案的慣例（人教的優先）
 
 - 

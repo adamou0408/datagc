@@ -1,14 +1,16 @@
-"""specs/features/H-001-reclaim.feature 的 14 個情境，一個情境一個測試。"""
+"""specs/features/H-001-reclaim.feature 的 16 個情境，一個情境一個測試。"""
 from datetime import timedelta
 
 import anyio
+import pytest
 from mcp import Client
 from mcp.types import Implementation
 
+from datagc.config import Config
 from datagc.core import Service
 from datagc.lists import ListStore
 from datagc.server import build_server
-from fakes import GB
+from fakes import GB, FakeWindowsSource
 
 
 def test_R4_ex1_folder_outside_allowed_scope_is_rejected(service):
@@ -184,3 +186,64 @@ def test_R3_ex2_delete_from_yesterdays_list_on_another_platform(config, source, 
     out3 = call(today, "other-mcp-client", "reclaim", {"list_id": list_id, "items": [3]})
     assert out3["results"][0]["outcome"] == "skipped_changed"
     assert "/data/f3.bin" in source.files
+
+
+# ---- R4-例3、例4：Windows（假的 Windows 儲存來源：Windows 路徑規則＋DisableLastAccess）
+
+
+@pytest.fixture
+def windows(tmp_path, clock):
+    def make(disable_last_access=2):
+        source = FakeWindowsSource(disable_last_access=disable_last_access)
+        config = Config(allowed_folders=("D:\\",), state_dir=tmp_path / "state")
+        return Service(config=config, source=source, store=ListStore(config.state_dir, clock),
+                       clock=clock), source
+    return make
+
+
+def test_R4_ex3_windows_d_drive_scan_and_reclaim(windows):
+    service, source = windows(disable_last_access=2)  # 這台電腦記錄上次存取時間
+    source.add("D:\\old\\a.iso", size=4 * GB, read_days_ago=400, written_days_ago=400)
+    source.add("D:\\new\\b.iso", read_days_ago=3)
+    out = service.scan("D:\\")
+    assert out["result"] == "candidates_found"
+    assert [i["path"] for i in out["items"]] == ["D:\\old\\a.iso"]
+    res = service.reclaim(out["list_id"], [1])
+    assert [(r["number"], r["outcome"]) for r in res["results"]] == [(1, "deleted")]
+    assert source.deleted == ["D:\\old\\a.iso"]
+    assert res["freed_bytes"] == 4 * GB and "4.0GB" in res["message"]
+
+
+def test_R4_ex3_windows_scan_accepts_lowercase_and_forward_slashes(windows):
+    service, source = windows()
+    source.add("D:\\old\\a.iso")
+    out = service.scan("d:/old/")
+    assert out["result"] == "candidates_found" and out["folder"] == "d:\\old"
+    assert service.reclaim(out["list_id"], [1])["results"][0]["outcome"] == "deleted"
+
+
+@pytest.mark.parametrize("value", [1, 3])
+def test_R4_ex3_windows_not_recording_last_access_is_undeterminable(windows, value):
+    service, source = windows(disable_last_access=value)
+    source.add("D:\\old\\a.iso")
+    out = service.scan("D:\\")
+    assert out["items"] == []
+    assert out["undeterminable"] == [{"path": "D:\\", "reason": "read_time_not_recorded"}]
+
+
+def test_R4_ex3_windows_other_drive_is_rejected(windows):
+    service, _ = windows()
+    out = service.scan("C:\\Windows")
+    assert out["result"] == "rejected" and "D:\\" in out["message"]
+
+
+def test_R4_ex4_windows_junction_pointing_outside_is_not_followed(windows):
+    service, source = windows()
+    source.symlinks["D:\\link"] = "C:\\Windows"  # 目錄連接
+    source.add("C:\\Windows\\notepad.exe")
+    source.add("D:\\old\\a.iso")
+    out = service.scan("D:\\")
+    paths = [i["path"] for i in out["items"]]
+    assert paths == ["D:\\old\\a.iso"]
+    assert not any(p.lower().startswith(("c:\\windows", "d:\\link")) for p in paths)
+    assert {"path": "D:\\link", "reason": "symlink_not_followed"} in out["skipped"]
